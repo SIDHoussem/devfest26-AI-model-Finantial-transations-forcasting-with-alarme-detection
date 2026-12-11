@@ -1,0 +1,23 @@
+{
+  "development_folds": [
+    "F1 Mar",
+    "F2 Jun",
+    "F3 Sep"
+  ],
+  "holdout_fold": "F4 Oct",
+  "development_far_target": 0.05,
+  "threshold_candidates": 240,
+  "contextual_candidates": 5000,
+  "threshold_only": {
+    "p50_excess_pct": 0.0,
+    "min_z": 1.25,
+    "combinator": "and"
+  },
+  "published_policy": {
+    "recent_quantile": 75,
+    "recent_volume_multiplier": 1.2,
+    "forecast_excess_pct": 0.0,
+    "same_hour_multiplier": 1.05
+  },
+  "replay_run_id": "0b87b923-5434-5ab6-ab90-07ec5072f60f"
+}

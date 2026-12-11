@@ -1,14 +1,42 @@
 """Classify observed positive deviations against a published forecast."""
 
+from dataclasses import dataclass
 from datetime import timedelta
+from itertools import repeat
 from math import isfinite, nan
 
+import numpy as np
 import pandas as pd
 
 from app.model_runtime import KEY
 
 LEVELS = {"NORMAL": 0, "WARNING": 1, "HIGH": 2, "CRITICAL": 3}
 STREAM = ["bank_id", "channel", "horizon_hours"]
+
+
+@dataclass(frozen=True)
+class AnomalyPolicy:
+    recent_quantile: int
+    recent_volume_multiplier: float
+    forecast_excess_pct: float
+    same_hour_multiplier: float | None
+
+    @property
+    def recent_volume_column(self):
+        return f"recent_volume_p{self.recent_quantile}"
+
+
+def volume_ratio(numerator, reference):
+    return np.divide(numerator, reference, out=np.full_like(reference, np.nan, dtype=float),
+                     where=np.isfinite(reference) & (reference > 0))
+
+
+def contextual_warning(deviation_pct, recent_ratio, same_hour_ratio, policy):
+    substantial = recent_ratio >= policy.recent_volume_multiplier
+    above_forecast = deviation_pct > policy.forecast_excess_pct
+    if policy.same_hour_multiplier is None:
+        return substantial & above_forecast
+    return substantial & (above_forecast | (same_hour_ratio > policy.same_hour_multiplier))
 
 
 def _finite(value):
@@ -37,7 +65,7 @@ def detect_anomaly(actual, forecast, p99, residual_std, consecutive_anomalies):
     return _decision(actual, forecast, p99, residual_std, consecutive_anomalies)[0]
 
 
-def observed_anomaly_rows(forecasts, observed):
+def observed_anomaly_rows(forecasts, observed, *, policy=None):
     """Evaluate each bank, channel and horizon in hourly order."""
     frame = forecasts.merge(observed[KEY + ["tx_count"]], on=KEY, validate="many_to_one")
     order = [*STREAM, "timestamp_hour"]
@@ -47,14 +75,29 @@ def observed_anomaly_rows(forecasts, observed):
     if "residual_std" not in frame:
         frame["residual_std"] = nan
 
+    warning_flags = repeat(None)
+    if policy is not None:
+        actual = frame.tx_count.to_numpy(float)
+        p50 = frame.tx_p50.to_numpy(float)
+        deviation_pct = 100 * volume_ratio(actual - p50, p50)
+        recent_ratio = volume_ratio(actual, frame[policy.recent_volume_column].to_numpy(float))
+        same_hour_ratio = volume_ratio(actual, frame.reference_tx.to_numpy(float))
+        warning_flags = contextual_warning(deviation_pct, recent_ratio, same_hour_ratio, policy)
+        warning_flags &= np.isfinite(actual) & np.isfinite(p50)
+
     levels, streaks, deviations, z_scores = [], [], [], []
     streak = 0
     previous_stream, previous_hour = None, None
-    for row in frame.itertuples(index=False):
+    for row, warning in zip(frame.itertuples(index=False), warning_flags):
         stream = (row.bank_id, row.channel, row.horizon_hours)
         if stream != previous_stream or row.timestamp_hour - previous_hour != timedelta(hours=1):
             streak = 0
         level, deviation, z_score = _decision(row.tx_count, row.tx_p50, row.tx_p99, row.residual_std, streak + 1)
+        if warning is not None and level != "CRITICAL":
+            if not warning:
+                level = "NORMAL"
+            elif level == "NORMAL":
+                level = "WARNING"
         streak = streak + 1 if level != "NORMAL" else 0
         levels.append(level)
         streaks.append(streak)

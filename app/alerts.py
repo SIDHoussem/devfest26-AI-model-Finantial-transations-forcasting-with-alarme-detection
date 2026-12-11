@@ -1,5 +1,7 @@
 """Evaluate volume, nominal capacity and observed-deviation rules."""
 
+import json
+from dataclasses import asdict
 from hashlib import sha256
 from uuid import NAMESPACE_URL, uuid5
 
@@ -26,8 +28,11 @@ NUMERIC_RULES = [
 ]
 
 
-def replay_run_id(rules):
+def replay_run_id(rules, anomaly_policy=None):
     checksum = sha256(b"observed-anomaly-rule-v1")
+    if anomaly_policy is not None:
+        checksum.update(b"contextual-warning")
+        checksum.update(json.dumps(asdict(anomaly_policy), sort_keys=True).encode("utf-8"))
     for horizon in HORIZONS:
         for fold in ("f3", "f4"):
             checksum.update((ROOT / f"models/cv/{fold}/h{horizon}/manifest.json").read_bytes())
@@ -100,8 +105,8 @@ def capacity_risks(frame):
     return candidates
 
 
-def unusual_deviations(forecasts, observed):
-    frame = observed_anomaly_rows(forecasts, observed)
+def unusual_deviations(forecasts, observed, *, policy=None):
+    frame = observed_anomaly_rows(forecasts, observed, policy=policy)
     triggered = frame.loc[frame.anomaly_level.ne("NORMAL")].copy()
     triggered["alert_category"], triggered["display_label"] = "unusual_deviation", DEVIATION
     triggered["priority"] = triggered.anomaly_level.str.title()
@@ -112,13 +117,22 @@ def unusual_deviations(forecasts, observed):
             details.append(f"Deviation {row.deviation_pct:+.1f}%.")
         if np.isfinite(row.residual_z_score):
             details.append(f"Residual z-score {row.residual_z_score:.2f}.")
+        if policy is not None and row.anomaly_level != "CRITICAL":
+            recent = getattr(row, policy.recent_volume_column)
+            floor = policy.recent_volume_multiplier * recent
+            details.append(f"Volume met the recent-activity threshold of {floor:,.0f} tx/h "
+                           f"({policy.recent_volume_multiplier:g} × the 28-day open-hour P{policy.recent_quantile}).")
+            if policy.same_hour_multiplier is not None and pd.notna(row.reference_tx) and row.reference_tx > 0:
+                ratio = row.tx_count / row.reference_tx
+                if ratio > policy.same_hour_multiplier:
+                    details.append(f"Volume was {100 * (ratio - 1):.1f}% above the recent same-weekday, same-hour median.")
         details.append(f"{row.consecutive_anomalies} consecutive anomalous hour(s).")
         reasons.append(" ".join(details))
     triggered["reason"] = reasons
     return triggered
 
 
-def alert_log(forecasts, rules, banks, run_id, kind, *, observed=None):
+def alert_log(forecasts, rules, banks, run_id, kind, *, observed=None, anomaly_policy=None):
     active = rules.loc[rules.enabled.eq(True)].copy()
     active[NUMERIC_RULES] = active[NUMERIC_RULES].apply(pd.to_numeric)
     bank_rules = active.loc[active.channel.isna()].drop(columns="channel")
@@ -133,7 +147,7 @@ def alert_log(forecasts, rules, banks, run_id, kind, *, observed=None):
         capacity_risks(aggregate.loc[capacity_enabled]),
     ]
     if observed is not None:
-        candidates.append(unusual_deviations(forecasts, observed))
+        candidates.append(unusual_deviations(forecasts, observed, policy=anomaly_policy))
     if not any(len(frame) for frame in candidates):
         return pd.DataFrame(columns=ALERT_KEYS)
     alerts = pd.concat([frame for frame in candidates if not frame.empty], ignore_index=True)
