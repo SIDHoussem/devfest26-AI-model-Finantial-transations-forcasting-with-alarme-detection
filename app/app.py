@@ -308,9 +308,15 @@ def alert_view(account, bank):
         column.metric(name if name != "Capacity Overload Risk" else "Nominal bank capacity risk",
                       int(data.display_label.eq(name).sum()))
     if not data.empty:
-        notice = data.rename(columns={"tx_p10": "P10 (tx/h)", "tx_p90": "P90 (tx/h)"})
-        data_table(notice[["timestamp_hour","bank_id","channel","display_label","priority","P10 (tx/h)","P90 (tx/h)",
-                           "capacity_utilization_p90_pct","acknowledged_at"]], height=335)
+        notice = data.rename(columns={
+            "tx_p10": "P10 (tx/h)", "tx_p90": "P90 (tx/h)",
+            "capacity_utilization_p90_pct": "Estimated bank utilization P90 (%)",
+            "capacity_utilization_observed_pct": "Observed bank utilization (%)",
+        })
+        data_table(notice.reindex(columns=[
+            "timestamp_hour", "bank_id", "channel", "display_label", "priority", "P10 (tx/h)", "P90 (tx/h)",
+            "Estimated bank utilization P90 (%)", "Observed bank utilization (%)", "acknowledged_at",
+        ]), height=335)
         lookup = data.set_index("alert_id")
         alert_id = st.selectbox("Inspect alert", lookup.index,
             format_func=lambda i: f"{lookup.at[i, 'bank_id']} · {lookup.at[i, 'display_label']} · {lookup.at[i, 'timestamp_hour']:%d %b %H:%M}")

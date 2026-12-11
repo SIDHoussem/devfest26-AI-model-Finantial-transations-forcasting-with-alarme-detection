@@ -12,6 +12,7 @@ from app.model_runtime import KEY
 
 LEVELS = {"NORMAL": 0, "WARNING": 1, "HIGH": 2, "CRITICAL": 3}
 STREAM = ["bank_id", "channel", "horizon_hours"]
+BANK_UTILIZATION = "bank_utilization_pct"
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,9 @@ class AnomalyPolicy:
     recent_volume_multiplier: float
     forecast_excess_pct: float
     same_hour_multiplier: float | None
+    recent_volume_override: float | None = None
+    bank_utilization_threshold_pct: float = 0.0
+    bank_utilization_weight: float = 0.0
 
     @property
     def recent_volume_column(self):
@@ -31,12 +35,22 @@ def volume_ratio(numerator, reference):
                      where=np.isfinite(reference) & (reference > 0))
 
 
-def contextual_warning(deviation_pct, recent_ratio, same_hour_ratio, policy):
-    substantial = recent_ratio >= policy.recent_volume_multiplier
-    above_forecast = deviation_pct > policy.forecast_excess_pct
-    if policy.same_hour_multiplier is None:
-        return substantial & above_forecast
-    return substantial & (above_forecast | (same_hour_ratio > policy.same_hour_multiplier))
+def bank_volume_adjustment(bank_utilization_pct, policy):
+    if not policy.bank_utilization_weight or bank_utilization_pct is None:
+        return 0.0
+    excess = np.maximum(0, bank_utilization_pct / 100 - policy.bank_utilization_threshold_pct / 100)
+    return policy.bank_utilization_weight * np.where(np.isfinite(excess), excess, 0)
+
+
+def contextual_warning(deviation_pct, recent_ratio, same_hour_ratio, policy, *, bank_utilization_pct=None):
+    adjustment = bank_volume_adjustment(bank_utilization_pct, policy)
+    substantial = recent_ratio + adjustment >= policy.recent_volume_multiplier
+    supporting_signal = deviation_pct > policy.forecast_excess_pct
+    if policy.same_hour_multiplier is not None:
+        supporting_signal |= same_hour_ratio > policy.same_hour_multiplier
+    if policy.recent_volume_override is not None:
+        supporting_signal |= recent_ratio >= policy.recent_volume_override
+    return substantial & supporting_signal
 
 
 def _finite(value):
@@ -82,7 +96,10 @@ def observed_anomaly_rows(forecasts, observed, *, policy=None):
         deviation_pct = 100 * volume_ratio(actual - p50, p50)
         recent_ratio = volume_ratio(actual, frame[policy.recent_volume_column].to_numpy(float))
         same_hour_ratio = volume_ratio(actual, frame.reference_tx.to_numpy(float))
-        warning_flags = contextual_warning(deviation_pct, recent_ratio, same_hour_ratio, policy)
+        utilization = frame[BANK_UTILIZATION].to_numpy(float) if BANK_UTILIZATION in frame else None
+        warning_flags = contextual_warning(
+            deviation_pct, recent_ratio, same_hour_ratio, policy, bank_utilization_pct=utilization,
+        )
         warning_flags &= np.isfinite(actual) & np.isfinite(p50)
 
     levels, streaks, deviations, z_scores = [], [], [], []

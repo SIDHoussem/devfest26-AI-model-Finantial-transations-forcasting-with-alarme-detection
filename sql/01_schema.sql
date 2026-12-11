@@ -209,6 +209,8 @@ CREATE TABLE IF NOT EXISTS alerts_log (
     uplift_p10_pct real,
     uplift_p90_pct real,
     capacity_utilization_p90_pct real,
+    capacity_utilization_observed_pct real CHECK (capacity_utilization_observed_pct IS NULL OR
+        (capacity_utilization_observed_pct >= 0 AND alert_category = 'capacity_overload_risk' AND channel IS NULL)),
     risk_score real CHECK (risk_score BETWEEN 0 AND 100),
     acknowledged_by text REFERENCES raw_users,
     acknowledged_at timestamptz,

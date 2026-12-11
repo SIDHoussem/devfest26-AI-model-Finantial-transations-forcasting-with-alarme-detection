@@ -19,6 +19,7 @@ NATURAL_KEYS = {
     "cv_metrics": ("model", "fold", "horizon_hours", "bank_id", "channel", "slice"),
     "calibration_offsets": ("horizon_hours", "bank_id", "channel"),
 }
+ALERT_MIGRATIONS = ("05_observed_anomaly_priority.sql", "06_observed_capacity.sql")
 
 
 def publish_replay(run_id=None):
@@ -32,7 +33,8 @@ def publish_replay(run_id=None):
             if latest is None:
                 raise ValueError("Run Stage 5 to generate the October replay.")
             run_id = latest[0]
-        main.execute((ROOT / "sql/05_observed_anomaly_priority.sql").read_text(encoding="utf-8"))
+        for filename in ALERT_MIGRATIONS:
+            main.execute((ROOT / "sql" / filename).read_text(encoding="utf-8"))
         for name in ("forecasts_hourly", "alerts_log"):
             table = sql.Identifier(name)
             query = sql.SQL("FROM {} WHERE run_kind = 'replay' AND forecast_run_id = %s").format(table)
@@ -50,7 +52,7 @@ def publish_main():
         return
     _, _, password, _ = database_config("main")
     with owner_transaction("prod-nov2026") as source, owner_transaction("main") as main:
-        for filename in ("01_schema.sql", "02_rls_policies.sql", "05_observed_anomaly_priority.sql"):
+        for filename in ("01_schema.sql", "02_rls_policies.sql", *ALERT_MIGRATIONS):
             main.execute((ROOT / "sql" / filename).read_text(encoding="utf-8"))
         main.execute(sql.SQL("ALTER ROLE app_user PASSWORD {}").format(sql.Literal(password)))
         main.execute("ALTER TABLE raw_declared_events DISABLE TRIGGER declaration_guard")
