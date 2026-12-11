@@ -370,7 +370,7 @@ def quality_view(account, bank):
     fold = st.selectbox("Validation fold", ["F4 Oct", "F3 Sep", "F2 Jun", "F1 Mar"])
     channel = st.selectbox("Benchmark channel", ["All channels", *CHANNELS])
     rows = metrics.loc[metrics.fold.eq(fold) & metrics.slice.eq("all") &
-                       (metrics.channel.isna() if channel == "All channels" else metrics.channel.eq(channel))]
+                       (metrics.channel.isna() if channel == "All channels" else metrics.channel.eq(channel))].copy()
     calibrated = rows.loc[rows.model.eq("Ensemble + CQR")]
     ensemble = calibrated if not calibrated.empty else rows.loc[rows.model.eq("Ensemble")]
     for column, h in zip(st.columns(3), HORIZONS):
@@ -386,7 +386,10 @@ def quality_view(account, bank):
         fig.update_xaxes(type="category")
         fig.update_yaxes(tickformat=".0%")
         st.plotly_chart(chart_style(fig, 335), width="stretch", config={"displaylogo": False})
-    data_table(rows[["horizon_hours","model","n","wape","mase","wql","picp","peak_recall","peak_precision","peak_pr_auc","false_alarm_rate"]])
+    combined = rows.peak_precision + rows.peak_recall
+    rows["peak_f1"] = (2 * rows.peak_precision * rows.peak_recall / combined).mask(combined.eq(0), 0)
+    data_table(rows[["horizon_hours","model","n","wape","mase","wql","picp","peak_recall","peak_precision","peak_f1",
+                     "peak_pr_auc","false_alarm_rate"]])
 
 
 def assistant_view(account, bank):

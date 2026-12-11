@@ -92,6 +92,18 @@ The primary October holdout tests the MASE and coverage targets at each horizon.
 
 The uncalibrated ensemble's mean MASE across all four folds is 0.676 at +1h, 0.730 at +24h and 0.810 at +168h. March is the hardest holdout, with +168h WAPE of 31.22%. October peak recall at the default operating threshold ranges from 7.8% to 11.6%.
 
+### Tune and evaluate
+
+Run the tuning notebook after the seven notebook stages have produced their models, validation caches and main database.
+
+```powershell
+.venv/Scripts/python.exe -m notebooks.run tuning
+```
+
+The notebook evaluates 321 configurations using saved CatBoost and LightGBM boosting checkpoints, blend weights, learned peak classifiers and alert score cutoffs. March, June and September determine the choices. October evaluates the fixed settings. Each successful run retains one bundle and the scorecards, then removes the trial folders. [Tuning report](models/tuning/best/report.md)
+
+The tuned October volume detector achieved 22.1%–22.4% recall, 57.3%–65.6% precision and 1.86%–2.69% false alarms across the three horizons. The tuned capacity benchmark detected 22 of 23 capacity-positive bank-hours at each horizon, with 2.22%–2.42% false alarms. The two tuned forecast horizons with slightly higher October WAPE were +1h and +168h. Model quality displays the tuned benchmark with F1. The running demo serves the verified release and uses the bank's configured alert thresholds.
+
 ## Database and assistant
 
 The dashboard connects as `app_user` using the pooled endpoint. It sets role, bank and account ID transaction-locally. PostgreSQL forces RLS on all tenant tables. The server checks the selected bank on each scoped request, and queries and model output writes run within that account's transaction. Migration and promotion connections use the separate owner role.
