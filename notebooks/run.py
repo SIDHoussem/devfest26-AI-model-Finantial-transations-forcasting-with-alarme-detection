@@ -19,9 +19,10 @@ def main():
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=[*(str(i) for i in range(1, 8)), "tuning"])
+    extra_notebooks = {"tuning": "tuning.ipynb", "monthly": "monthly_evaluation.ipynb"}
+    parser.add_argument("stage", choices=[*(str(i) for i in range(1, 8)), *extra_notebooks])
     args = parser.parse_args()
-    pattern = "tuning.ipynb" if args.stage == "tuning" else f"stage_{args.stage}_*.ipynb"
+    pattern = extra_notebooks.get(args.stage, f"stage_{args.stage}_*.ipynb")
     path, = (ROOT / "notebooks").glob(pattern)
     notebook = nbformat.read(path, as_version=4)
     with tempfile.TemporaryDirectory() as directory:

@@ -104,6 +104,14 @@ The notebook evaluates 321 configurations using saved CatBoost and LightGBM boos
 
 The tuned October volume detector achieved 22.1%–22.4% recall, 57.3%–65.6% precision and 1.86%–2.69% false alarms across the three horizons. The tuned capacity benchmark detected 22 of 23 capacity-positive bank-hours at each horizon, with 2.22%–2.42% false alarms. The two tuned forecast horizons with slightly higher October WAPE were +1h and +168h. Model quality displays the tuned benchmark with F1. The running demo serves the verified release and uses the bank's configured alert thresholds.
 
+### Evaluate the other validation months
+
+```powershell
+.venv/Scripts/python.exe -m notebooks.run monthly
+```
+
+The monthly notebook evaluates March, June and September at all three horizons. It chooses each month's settings using observations available by that month's first forecast origin. February 4–21 supplies the first calibration window. The report includes forecast error, interval coverage, volume-peak and bank-capacity detection, confusion counts and comparisons with the original models and default alert rules. The tuned benchmarks are available under the corresponding fold in Model quality. [Monthly evaluation](reports/monthly/README.md)
+
 ## Database and assistant
 
 The dashboard connects as `app_user` using the pooled endpoint. It sets role, bank and account ID transaction-locally. PostgreSQL forces RLS on all tenant tables. The server checks the selected bank on each scoped request, and queries and model output writes run within that account's transaction. Migration and promotion connections use the separate owner role.
