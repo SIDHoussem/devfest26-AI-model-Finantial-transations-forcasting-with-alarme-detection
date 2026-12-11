@@ -4,9 +4,11 @@ DevFest Algiers 2026 · GDG Algiers / SATIM
 
 Forecast payment transaction volumes at +1h, +24h and +168h. The demo follows an event from declaration through review, revised volume estimates, configurable alerts and an immutable audit trail. It uses the supplied synthetic data and Africa/Algiers time (UTC+01:00).
 
+[Technical approach, forecast validation and alert rules](APPROACH.md)
+
 **Team** · Add member names and roles before submission.
 
-**Repository** · Add the published repository URL before submission.
+**Repository** · [SIDHoussem/devfest-model](https://github.com/SIDHoussem/devfest-model)
 
 **Deployment** · The local Streamlit app runs at `http://127.0.0.1:8501`. Add the hosted demo URL after deployment.
 
