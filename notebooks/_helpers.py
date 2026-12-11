@@ -53,6 +53,15 @@ def load_training_definitions(namespace):
         exec(compile(source, str(path), "exec"), namespace)
 
 
+def load_tuning_definitions(namespace):
+    import nbformat
+
+    path = ROOT / "notebooks/tuning.ipynb"
+    for cell in nbformat.read(path, as_version=4).cells:
+        if "shared-tuning" in cell.metadata.get("tags", ()):
+            exec(compile(cell.source, str(path), "exec"), namespace)
+
+
 def training_signature(horizon, config, cutoff):
     _, sources = training_cells()
     with (ROOT / f"data/features_h{horizon}.parquet").open("rb") as file:

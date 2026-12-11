@@ -6,6 +6,7 @@ from uuid import NAMESPACE_URL, uuid5
 import numpy as np
 import pandas as pd
 
+from app.anomaly import observed_anomaly_rows
 from app.db import ROOT
 from app.events import DECLARED
 from app.features import HORIZONS
@@ -19,14 +20,19 @@ UPLIFT = ["estimated_event_uplift_pct", "uplift_p10_pct", "uplift_p90_pct"]
 ALERT_KEYS = ["forecast_run_id", "run_kind", *GROUP, "channel", "alert_category", "display_label", "priority",
               "reason", "suggested_verification_action", "tx_p10", "tx_p90", "top_event_driver", *UPLIFT,
               "capacity_utilization_p90_pct", "risk_score"]
+NUMERIC_RULES = [
+    "absolute_tx_per_hour", "relative_surge_pct", "capacity_warning_pct", "capacity_critical_pct",
+    "capacity_high_p90_pct", "capacity_high_p99_pct", "capacity_critical_p90_pct",
+]
 
 
-def replay_run_id():
-    checksum = sha256()
+def replay_run_id(rules):
+    checksum = sha256(b"observed-anomaly-rule-v1")
     for horizon in HORIZONS:
-        folder = ROOT / f"models/cv/f4/h{horizon}"
-        for name in ("manifest.json", "offsets.json"):
-            checksum.update((folder / name).read_bytes())
+        for fold in ("f3", "f4"):
+            checksum.update((ROOT / f"models/cv/{fold}/h{horizon}/manifest.json").read_bytes())
+    rule_values = rules[["bank_id", "channel", "enabled", *NUMERIC_RULES]].sort_values(["bank_id", "channel"])
+    checksum.update(rule_values.to_csv(index=False).encode("utf-8"))
     return uuid5(NAMESPACE_URL, f"transaction-forecast/october-replay/{checksum.hexdigest()}")
 
 
@@ -95,30 +101,26 @@ def capacity_risks(frame):
 
 
 def unusual_deviations(forecasts, observed):
-    actual = observed[["bank_id", "channel", "timestamp_hour", "tx_count", "declined_count"]]
-    frame = forecasts.loc[forecasts.horizon_hours.eq(1)].merge(
-        actual, on=["bank_id", "channel", "timestamp_hour"], validate="one_to_one",
-    )
-    rate = frame.declined_count.astype(float) / frame.tx_count.astype(float).where(frame.tx_count > 0)
-    decrease = frame.tx_count.lt(frame.tx_p10) & rate.gt(2 * frame.reference_decline_rate) & frame.tx_p90.gt(0)
-    excess = frame.tx_count.gt(frame.tx_p99) & ~frame.active_event & frame.tx_p90.gt(0)
-    mask = (decrease | excess).fillna(False)
-    triggered = frame.loc[mask].copy()
+    frame = observed_anomaly_rows(forecasts, observed)
+    triggered = frame.loc[frame.anomaly_level.ne("NORMAL")].copy()
     triggered["alert_category"], triggered["display_label"] = "unusual_deviation", DEVIATION
-    triggered["priority"] = "High"
-    triggered["reason"] = np.where(decrease[mask].fillna(False),
-        "Observed volume is below P10 and the decline rate is above twice its recent median.",
-        "Observed volume is above P99 with no active calendar event or declaration.")
+    triggered["priority"] = triggered.anomaly_level.str.title()
+    reasons = []
+    for row in triggered.itertuples():
+        details = [f"Observed {row.tx_count:,.0f} tx/h against estimated P50 {row.tx_p50:,.0f} and P99 {row.tx_p99:,.0f}."]
+        if np.isfinite(row.deviation_pct):
+            details.append(f"Deviation {row.deviation_pct:+.1f}%.")
+        if np.isfinite(row.residual_z_score):
+            details.append(f"Residual z-score {row.residual_z_score:.2f}.")
+        details.append(f"{row.consecutive_anomalies} consecutive anomalous hour(s).")
+        reasons.append(" ".join(details))
+    triggered["reason"] = reasons
     return triggered
 
 
 def alert_log(forecasts, rules, banks, run_id, kind, *, observed=None):
     active = rules.loc[rules.enabled.eq(True)].copy()
-    numeric_rules = [
-        "absolute_tx_per_hour", "relative_surge_pct", "capacity_warning_pct", "capacity_critical_pct",
-        "capacity_high_p90_pct", "capacity_high_p99_pct", "capacity_critical_p90_pct",
-    ]
-    active[numeric_rules] = active[numeric_rules].apply(pd.to_numeric)
+    active[NUMERIC_RULES] = active[NUMERIC_RULES].apply(pd.to_numeric)
     bank_rules = active.loc[active.channel.isna()].drop(columns="channel")
     channel_rules = active.loc[active.channel.notna()]
     per_channel = forecasts.merge(channel_rules, on=["bank_id", "channel"], validate="many_to_one")

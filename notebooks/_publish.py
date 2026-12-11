@@ -2,7 +2,8 @@
 
 from psycopg import sql
 
-from app.db import ROOT, database_config, owner_transaction, settings
+from app.db import ROOT, copy_frame, database_config, owner_transaction, read_frame, settings
+from app.features import HORIZONS
 from notebooks.local_branch import snapshot
 
 TABLES = (
@@ -20,12 +21,36 @@ NATURAL_KEYS = {
 }
 
 
+def publish_replay(run_id=None):
+    """Promote a verified October run into an initialized dashboard database."""
+    with owner_transaction("prod-nov2026") as source, owner_transaction("main") as main:
+        if run_id is None:
+            latest = source.execute("""
+                SELECT forecast_run_id FROM forecasts_hourly WHERE run_kind = 'replay'
+                GROUP BY forecast_run_id ORDER BY max(generated_at) DESC, forecast_run_id DESC LIMIT 1
+            """).fetchone()
+            if latest is None:
+                raise ValueError("Run Stage 5 to generate the October replay.")
+            run_id = latest[0]
+        main.execute((ROOT / "sql/05_observed_anomaly_priority.sql").read_text(encoding="utf-8"))
+        for name in ("forecasts_hourly", "alerts_log"):
+            table = sql.Identifier(name)
+            query = sql.SQL("FROM {} WHERE run_kind = 'replay' AND forecast_run_id = %s").format(table)
+            frame = read_frame(source, sql.SQL("SELECT * ") + query, (run_id,))
+            if name == "forecasts_hourly" and len(frame) != 18000 * len(HORIZONS):
+                raise ValueError("The October replay forecast is incomplete.")
+            copy_frame(main, name, frame, conflict="ON CONFLICT DO NOTHING")
+            if main.execute(sql.SQL("SELECT count(*) ") + query, (run_id,)).fetchone()[0] != len(frame):
+                raise ValueError(f"The promoted {name} count differs from Stage 5.")
+    return run_id
+
+
 def publish_main():
     if not settings().get("NEON_DIRECT_URL") and snapshot("prod-nov2026", "main"):
         return
     _, _, password, _ = database_config("main")
     with owner_transaction("prod-nov2026") as source, owner_transaction("main") as main:
-        for filename in ("01_schema.sql", "02_rls_policies.sql"):
+        for filename in ("01_schema.sql", "02_rls_policies.sql", "05_observed_anomaly_priority.sql"):
             main.execute((ROOT / "sql" / filename).read_text(encoding="utf-8"))
         main.execute(sql.SQL("ALTER ROLE app_user PASSWORD {}").format(sql.Literal(password)))
         main.execute("ALTER TABLE raw_declared_events DISABLE TRIGGER declaration_guard")

@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS alerts_log (
     horizon_hours smallint NOT NULL CHECK (horizon_hours IN (1,24,168)),
     alert_category text NOT NULL CHECK (alert_category IN ('expected_volume_peak','capacity_overload_risk','unusual_deviation')),
     display_label text NOT NULL,
-    priority text NOT NULL CHECK (priority IN ('Medium','High','Critical')),
+    priority text NOT NULL CHECK (priority IN ('Medium','Warning','High','Critical')),
     reason text NOT NULL,
     suggested_verification_action text NOT NULL,
     tx_p10 real NOT NULL CHECK (tx_p10 >= 0),

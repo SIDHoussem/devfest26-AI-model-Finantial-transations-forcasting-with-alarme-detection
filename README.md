@@ -87,8 +87,8 @@ The primary October holdout tests the MASE and coverage targets at each horizon.
 | October holdout | WAPE | MASE | P10–P90 coverage |
 | --- | ---: | ---: | ---: |
 | +1h | 17.82% | 0.620 | 80.04% |
-| +24h | 18.26% | 0.634 | 80.47% |
-| +168h | 18.51% | 0.642 | 81.37% |
+| +24h | 18.26% | 0.634 | 80.64% |
+| +168h | 18.51% | 0.642 | 81.32% |
 
 The uncalibrated ensemble's mean MASE across all four folds is 0.676 at +1h, 0.730 at +24h and 0.810 at +168h. March is the hardest holdout, with +168h WAPE of 31.22%. October peak recall at the original +35% benchmark threshold ranges from 7.8% to 11.6%.
 
@@ -120,6 +120,15 @@ The monthly notebook evaluates March, June and September at all three horizons. 
 
 The notebook creates one +24h forecast chart per demo bank across three holdout months. It also reports October forecast errors, alert detection at 30%, and the strongest P50 inputs by mean absolute TreeSHAP contribution. [Feature analysis, errors, and test plots](<test plots/README.md>)
 
+### Evaluate and refresh the observed anomaly replay
+
+```powershell
+.venv/Scripts/python.exe -m notebooks.run 5
+.venv/Scripts/python.exe -c "from notebooks._publish import publish_replay; print(publish_replay())"
+```
+
+Stage 5 uses the saved models to score March, June, September, and October at +1h, +24h, and +168h. The second command promotes the verified October replay into an existing dashboard database. For a fresh installation, Stage 6 promotes it with the November forecasts. [Forecast and alarm metrics](reports/observed_anomaly/README.md)
+
 ## Database and assistant
 
 The dashboard connects as `app_user` using the pooled endpoint. It sets role, bank and account ID transaction-locally. PostgreSQL forces RLS on all tenant tables. The server checks the selected bank on each scoped request, and queries and model output writes run within that account's transaction. Migration and promotion connections use the separate owner role.
@@ -128,7 +137,9 @@ A Gemini request produces either an event draft or a choice among predefined rea
 
 Channel rules trigger an **Expected Volume Peak** when P50 reaches 30% above the recent same-weekday, same-hour median, or reaches a configured absolute threshold. On an existing database, apply migration 04 with the central administrator context to move channel rules from the former 35% default to 30%. Bank-level capacity comparisons use `capacity_tx_per_hour` and may produce **Capacity Overload Risk**. Alert acknowledgement records who reviewed the alert. Operational actions remain with humans.
 
-On the validation folds, the diagnostic operating point at 5% FAR gives 14.4% recall for volume peaks and 94.1% recall for hours above 80% of nominal bank capacity. On complete historical bank-hours, mean decline rate was 4.46% through 80% utilization and 8.82% above it.
+**Unusual Deviation** compares observed volume with the forecast for the same hour. Critical takes precedence when actual volume exceeds P99 or the residual z-score exceeds 3. High applies when actual volume is more than 30% above P50 and the anomaly streak has reached two hours. Warning applies when volume is more than 30% above P50 or the z-score exceeds 2. Streaks are tracked by bank, channel, and horizon, and reset at a normal or missing hour.
+
+Stage 5 plots the precision–recall curves for forecast-based peaks and for bank-hours above 80% of nominal capacity. On complete historical bank-hours, mean decline rate was 4.46% through 80% utilization and 8.82% above it.
 
 ## Limitations
 
@@ -139,7 +150,7 @@ On the validation folds, the diagnostic operating point at 5% FAR gives 14.4% re
 
 ## Verification
 
-All seven notebooks passed on local PostgreSQL 16. The main database contains 54,000 November forecasts and 54,000 October replay forecasts. Stage 6 generated 3,469 November alerts, and reapplying the 30% channel rule added 974 Expected Volume Peak alerts. The Stage 6 scoped refresh took 0.714 seconds for 870 forecast rows. Stage 7 exercised all 16 accounts, the five dashboard views and the audited declaration-to-alert workflow. The scripted backend workflow took 0.98 seconds, including acknowledgement and rollback. The seven stages generated 26 diagnostic PNGs at 150 DPI.
+All seven notebooks passed on local PostgreSQL 16. The current November run and October replay each contain 54,000 estimates. The updated October run includes 5,469 observed anomaly alerts across the three horizons. Stage 6 generated 3,469 November alerts, and reapplying the 30% channel rule added 974 Expected Volume Peak alerts. The Stage 6 scoped refresh took 0.714 seconds for 870 forecast rows. Stage 7 exercised all 16 accounts, the five dashboard views and the audited declaration-to-alert workflow. The seven stages generated 26 diagnostic PNGs at 150 DPI.
 
 The Neon branches and live Gemini API call require credentials in `.env`. The local verification used a structured Gemini response fixture to exercise draft validation, read-only reports and bank scope checks.
 
