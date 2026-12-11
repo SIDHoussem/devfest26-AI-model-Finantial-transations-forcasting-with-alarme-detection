@@ -19,7 +19,9 @@ def main():
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     parser = argparse.ArgumentParser(description=__doc__)
-    extra_notebooks = {"tuning": "tuning.ipynb", "monthly": "monthly_evaluation.ipynb"}
+    extra_notebooks = {
+        "tuning": "tuning.ipynb", "monthly": "monthly_evaluation.ipynb", "test-plots": "test_plots.ipynb",
+    }
     parser.add_argument("stage", choices=[*(str(i) for i in range(1, 8)), *extra_notebooks])
     args = parser.parse_args()
     pattern = extra_notebooks.get(args.stage, f"stage_{args.stage}_*.ipynb")

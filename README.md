@@ -90,7 +90,7 @@ The primary October holdout tests the MASE and coverage targets at each horizon.
 | +24h | 18.26% | 0.634 | 80.47% |
 | +168h | 18.51% | 0.642 | 81.37% |
 
-The uncalibrated ensemble's mean MASE across all four folds is 0.676 at +1h, 0.730 at +24h and 0.810 at +168h. March is the hardest holdout, with +168h WAPE of 31.22%. October peak recall at the default operating threshold ranges from 7.8% to 11.6%.
+The uncalibrated ensemble's mean MASE across all four folds is 0.676 at +1h, 0.730 at +24h and 0.810 at +168h. March is the hardest holdout, with +168h WAPE of 31.22%. October peak recall at the original +35% benchmark threshold ranges from 7.8% to 11.6%.
 
 ### Tune and evaluate
 
@@ -112,13 +112,21 @@ The tuned October volume detector achieved 22.1%–22.4% recall, 57.3%–65.6% p
 
 The monthly notebook evaluates March, June and September at all three horizons. It chooses each month's settings using observations available by that month's first forecast origin. February 4–21 supplies the first calibration window. The report includes forecast error, interval coverage, volume-peak and bank-capacity detection, confusion counts and comparisons with the original models and default alert rules. The tuned benchmarks are available under the corresponding fold in Model quality. [Monthly evaluation](reports/monthly/README.md)
 
+### Generate bank forecast plots and feature rankings
+
+```powershell
+.venv/Scripts/python.exe -m notebooks.run test-plots
+```
+
+The notebook creates one +24h forecast chart per demo bank across three holdout months. It also reports October forecast errors, alert detection at 30%, and the strongest P50 inputs by mean absolute TreeSHAP contribution. [Feature analysis, errors, and test plots](<test plots/README.md>)
+
 ## Database and assistant
 
 The dashboard connects as `app_user` using the pooled endpoint. It sets role, bank and account ID transaction-locally. PostgreSQL forces RLS on all tenant tables. The server checks the selected bank on each scoped request, and queries and model output writes run within that account's transaction. Migration and promotion connections use the separate owner role.
 
 A Gemini request produces either an event draft or a choice among predefined read-only reports. Model output is JSON-schema validated. Report SQL uses server-defined, parameterized queries under the current user’s RLS context. The application renders the response from those rows with source identifiers and available uncertainty ranges. Submit and approve are explicit UI actions.
 
-Channel alerts use the label **Expected Volume Peak**. Bank-level capacity comparisons use `capacity_tx_per_hour` and may produce **Capacity Overload Risk**. Alert acknowledgement records who reviewed the alert. Operational actions remain with humans.
+Channel rules trigger an **Expected Volume Peak** when P50 reaches 30% above the recent same-weekday, same-hour median, or reaches a configured absolute threshold. On an existing database, apply migration 04 with the central administrator context to move channel rules from the former 35% default to 30%. Bank-level capacity comparisons use `capacity_tx_per_hour` and may produce **Capacity Overload Risk**. Alert acknowledgement records who reviewed the alert. Operational actions remain with humans.
 
 On the validation folds, the diagnostic operating point at 5% FAR gives 14.4% recall for volume peaks and 94.1% recall for hours above 80% of nominal bank capacity. On complete historical bank-hours, mean decline rate was 4.46% through 80% utilization and 8.82% above it.
 
@@ -131,7 +139,7 @@ On the validation folds, the diagnostic operating point at 5% FAR gives 14.4% re
 
 ## Verification
 
-All seven notebooks passed on local PostgreSQL 16. The main database contains 54,000 November forecasts, 54,000 October replay forecasts and 3,469 November alerts. The Stage 6 scoped refresh took 0.714 seconds for 870 forecast rows. Stage 7 exercised all 16 accounts, the five dashboard views and the audited declaration-to-alert workflow. The scripted backend workflow took 0.98 seconds, including acknowledgement and rollback. The notebooks generated 26 diagnostic PNGs at 150 DPI.
+All seven notebooks passed on local PostgreSQL 16. The main database contains 54,000 November forecasts and 54,000 October replay forecasts. Stage 6 generated 3,469 November alerts, and reapplying the 30% channel rule added 974 Expected Volume Peak alerts. The Stage 6 scoped refresh took 0.714 seconds for 870 forecast rows. Stage 7 exercised all 16 accounts, the five dashboard views and the audited declaration-to-alert workflow. The scripted backend workflow took 0.98 seconds, including acknowledgement and rollback. The seven stages generated 26 diagnostic PNGs at 150 DPI.
 
 The Neon branches and live Gemini API call require credentials in `.env`. The local verification used a structured Gemini response fixture to exercise draft validation, read-only reports and bank scope checks.
 

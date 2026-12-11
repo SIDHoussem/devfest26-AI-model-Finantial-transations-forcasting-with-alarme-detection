@@ -1,5 +1,5 @@
 INSERT INTO alert_rules (bank_id, channel, relative_surge_pct)
-SELECT bank_id, c.channel, 35
+SELECT bank_id, c.channel, 30
 FROM raw_banks CROSS JOIN unnest(ARRAY['TPE','GAB','ECOMMERCE','MOBILE','GUICHET']) AS c(channel)
 ON CONFLICT (bank_id, channel) DO NOTHING;
 
